@@ -1,6 +1,6 @@
 # IRCTC Tatkal Booking Agent
 
-A single-prompt AI agent that automates Tatkal ticket booking on IRCTC. You describe what you need in plain English, and the agent handles login, train search, passenger details, CAPTCHA solving, and payment — timed to execute the moment the Tatkal window opens.
+A single-prompt AI agent that automates Tatkal ticket booking on IRCTC. Describe what you need in plain English, and the agent handles login, train search, passenger details, CAPTCHA solving, and payment — timed to execute the moment the Tatkal window opens.
 
 ## How It Works
 
@@ -8,26 +8,34 @@ A single-prompt AI agent that automates Tatkal ticket booking on IRCTC. You desc
 "Book 1 Tatkal AC 3-tier from Mumbai to Delhi on 16 May for Atul Yadav"
 ```
 
-1. **Claude parses** the prompt into structured booking parameters (stations, date, class, quota, passengers)
-2. **Scheduler waits** until 2 minutes before the Tatkal window, then pre-logs into IRCTC
-3. **At window open** (10:00 AM IST for AC, 11:00 AM for non-AC), Playwright automates the entire booking flow
-4. **2Captcha** solves the login CAPTCHA automatically
-5. **At payment**, the agent pauses for you to approve UPI / enter OTP on your phone
+1. **Claude parses** the prompt into structured booking parameters
+2. **Scheduler waits** until 15 minutes before the Tatkal window, then pre-logs into IRCTC
+3. **At window open** (10:00 AM IST for AC, 11:00 AM for non-AC), Playwright automates the booking
+4. **CAPTCHA** is solved automatically (EasyOCR local → 2Captcha API → manual fallback)
+5. **At payment**, the agent pauses for you to approve UPI / enter OTP
+
+## Features
+
+- **CAPTCHA retry loop** — up to 5 attempts with automatic refresh on failure
+- **3-tier CAPTCHA solving** — EasyOCR (free) → 2Captcha (paid) → manual input
+- **Anti-bot stealth** — masks WebDriver flag, spoofs plugins/languages, realistic delays
+- **Pre-login strategy** — logs in 15 min early (community-tested sweet spot)
+- **UPI-first payment** — fastest checkout, bypasses bank redirects
+- **Screenshot on completion** — saves confirmation page for records
+- **Booking CAPTCHA handling** — solves the second CAPTCHA that appears before payment
 
 ## Prerequisites
 
 - Python 3.10+
-- An [IRCTC account](https://www.irctc.co.in)
-- A [2Captcha API key](https://2captcha.com) (~$3 for 1000 solves)
-- An [Anthropic API key](https://console.anthropic.com)
+- [IRCTC account](https://www.irctc.co.in) (Aadhaar-verified for Tatkal)
+- [Anthropic API key](https://console.anthropic.com)
+- Optional: [2Captcha API key](https://2captcha.com) (~$3 for 1000 solves)
 
 ## Setup
 
 ```bash
-# Clone and enter the project
 cd /path/to/irctc
 
-# Create virtual environment and install dependencies
 python -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
@@ -35,17 +43,17 @@ pip install -r requirements.txt
 # Install Playwright browser
 python -m playwright install chromium
 
-# Create your environment file
+# Configure credentials
 cp .env.example .env
 ```
 
-Edit `.env` with your credentials:
+Edit `.env`:
 
 ```env
 IRCTC_USERNAME=your_irctc_username
 IRCTC_PASSWORD=your_irctc_password
-TWO_CAPTCHA_API_KEY=your_2captcha_key
 ANTHROPIC_API_KEY=your_anthropic_api_key
+TWO_CAPTCHA_API_KEY=your_2captcha_key    # Optional if using EasyOCR
 UPI_ID=yourname@upi
 ```
 
@@ -54,25 +62,23 @@ Update passenger details in `config.py`:
 ```python
 PASSENGERS = [
     {
-        "name": "YOUR NAME",           # As on Aadhaar / Railway ID
+        "name": "YOUR NAME",           # Exactly as on Aadhaar
         "age": 25,
         "gender": "M",                 # M / F / T
         "berth_preference": "LB",      # LB / MB / UB / SL / WS / NO
         "id_type": "AADHAAR",
-        "id_number": "XXXXXXXXXXXX",   # Required for Tatkal
+        "id_number": "XXXXXXXXXXXX",
     }
 ]
 ```
 
 ## Usage
 
-### Production Mode (waits for Tatkal window)
+### Production (waits for Tatkal window)
 
 ```bash
 python agent.py "Book 1 Tatkal AC 3-tier from Mumbai to Delhi on 16 May for Atul Yadav"
 ```
-
-The agent will sleep until the Tatkal window opens, then execute the booking automatically.
 
 ### Test Mode (book immediately)
 
@@ -80,22 +86,13 @@ The agent will sleep until the Tatkal window opens, then execute the booking aut
 python agent.py --now "Book 1 General sleeper from Pune to Goa on 20 May"
 ```
 
-Use `--now` with a General quota ticket to verify that selectors and login work before a real Tatkal run.
-
-## Prompt Examples
+### Prompt Examples
 
 ```bash
-# AC 3-tier Tatkal
-python agent.py "Book Tatkal 3AC from New Delhi to Mumbai Central on 18 May for Rahul Sharma"
-
-# Sleeper class
+python agent.py "Book Tatkal 3AC from New Delhi to Mumbai on 18 May for Rahul Sharma"
 python agent.py "Book 1 Tatkal sleeper from Chennai to Bangalore on 20 May"
-
-# Specific train
-python agent.py "Book Tatkal 2AC on train 12301 from Delhi to Howrah on 22 May for 2 passengers"
-
-# Multiple passengers (add profiles to config.py first)
-python agent.py "Book 2 Tatkal AC 3-tier from Lucknow to Delhi on 25 May"
+python agent.py "Book Tatkal 2AC on train 12301 from Delhi to Howrah on 22 May"
+python agent.py "Book 2 Tatkal 3AC from Lucknow to Delhi on 25 May"
 ```
 
 ## Tatkal Window Times
@@ -105,49 +102,47 @@ python agent.py "Book 2 Tatkal AC 3-tier from Lucknow to Delhi on 25 May"
 | AC (1A, 2A, 3A, CC, EC, 3E) | 10:00 AM IST | 1 day before journey |
 | Non-AC (SL, 2S) | 11:00 AM IST | 1 day before journey |
 
-The agent logs in 2 minutes before the window and fires the search at the exact opening time.
+## CAPTCHA Strategy
+
+The agent tries solvers in order:
+
+| Solver | Cost | Accuracy | Speed |
+|--------|------|----------|-------|
+| EasyOCR (local) | Free | ~60-70% | Instant |
+| 2Captcha API | ~$0.003/solve | ~95% | 10-20s |
+| Manual (fallback) | Free | 100% | You type it |
+
+If EasyOCR fails, it falls back to 2Captcha. If no API key is set, it opens the CAPTCHA image and prompts you to type it. Failed CAPTCHAs are retried up to 5 times.
 
 ## Project Structure
 
 ```
-├── agent.py            # Main entry point — CLI + orchestrator
-├── parser.py           # Claude API — natural language → structured params
-├── scheduler.py        # Tatkal window timer with pre-login buffer
-├── irctc_browser.py    # Playwright automation — login, search, fill, pay
-├── captcha.py          # 2Captcha API integration
-├── config.py           # Credentials + passenger profiles (reads from .env)
+├── agent.py            # CLI + orchestrator
+├── parser.py           # Claude API — prompt → structured params
+├── scheduler.py        # Tatkal window timer (15 min pre-login)
+├── irctc_browser.py    # Playwright automation with retry logic
+├── captcha.py          # 3-tier CAPTCHA solver
+├── config.py           # Credentials + passenger profiles
 ├── requirements.txt
 ├── .env.example
 └── .gitignore
 ```
 
-## Payment
+## Tips for Success
 
-The agent supports UPI and Net Banking. At the payment step, it pauses and prints:
-
-```
-============================================================
-  ACTION REQUIRED: Enter OTP / approve payment in your UPI app.
-  The agent will wait up to 3 minutes.
-============================================================
-```
-
-Approve the payment on your phone, and the agent will detect the confirmation page and print your PNR.
+1. **Dry run first** — Use `--now` with General quota a day before to verify selectors
+2. **Wired internet** — Use fiber/ethernet, not mobile data
+3. **Phone ready** — Approve UPI within 60 seconds
+4. **Aadhaar verified** — IRCTC mandates Aadhaar/DigiLocker for Tatkal (as of July 2025)
+5. **Don't run multiple tabs** — IRCTC's anti-bot flags concurrent sessions
+6. **Keep browser visible** — `HEADLESS = False` is required; IRCTC blocks headless browsers
 
 ## Known Limitations
 
-- **IRCTC DOM changes**: IRCTC occasionally updates their website. If selectors break, you'll need to inspect the page and update `irctc_browser.py`.
-- **Anti-bot detection**: IRCTC may detect automation. The agent runs in headed (non-headless) mode with a real user agent to reduce detection risk.
-- **OTP is manual**: Payment OTP cannot be automated — you must approve it on your phone within 3 minutes.
-- **Single session**: The agent runs one booking at a time.
-
-## Tips for Success
-
-1. **Do a dry run first** — Use `--now` with a General quota ticket a day before to verify login and selectors work.
-2. **Stable internet** — Use a wired connection or strong WiFi during the Tatkal window.
-3. **Keep your phone ready** — You'll need to approve UPI or enter OTP within ~60 seconds.
-4. **Pre-fill config.py** — Double-check passenger names match your ID proof exactly.
+- **IRCTC DOM changes** — selectors may need updating when IRCTC redesigns their site
+- **OTP is manual** — payment OTP cannot be automated
+- **Single session** — one booking at a time per IRCTC account
 
 ## Disclaimer
 
-This tool is for personal use only. Ensure you comply with IRCTC's terms of service. The authors are not responsible for any misuse, failed bookings, or account restrictions.
+This tool is for personal use and educational purposes only. Use at your own risk and ensure compliance with IRCTC's terms of service.

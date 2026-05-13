@@ -6,13 +6,12 @@ Usage:
     python agent.py --now "..."    # Skip scheduler, book immediately (for testing)
 """
 
-import sys
 import asyncio
 import argparse
 from datetime import date
 
 from parser import parse_booking_prompt
-from scheduler import wait_for_window
+from scheduler import wait_for_prelogin, wait_for_window
 from irctc_browser import IRCTCSession
 
 
@@ -31,19 +30,27 @@ async def run(prompt: str, skip_scheduler: bool = False) -> None:
     booking = parse_booking_prompt(prompt, today=date.today())
     print_booking_summary(booking)
 
-    # 2. Wait for Tatkal window (or skip for testing)
+    # Validate config before waiting
+    from config import IRCTC_USERNAME, IRCTC_PASSWORD
+    if not IRCTC_USERNAME or not IRCTC_PASSWORD:
+        print("[!] ERROR: Set IRCTC_USERNAME and IRCTC_PASSWORD in .env")
+        return
+
+    open_time = None
     if not skip_scheduler:
-        await wait_for_window(booking["journey_date"], booking["travel_class"])
+        # 2a. Wait until 15 min before window, then login
+        open_time = await wait_for_prelogin(booking["journey_date"], booking["travel_class"])
     else:
         print("[!] --now flag set — skipping scheduler.")
 
     # 3. Browser automation
     async with IRCTCSession() as session:
-        # Pre-login happens during the 2-minute pre-window buffer
         await session.login()
 
-        # Wait is handled inside wait_for_window before we reach here,
-        # so we go straight to searching
+        # 2b. If scheduled, do final countdown after login
+        if open_time is not None:
+            await wait_for_window(open_time)
+
         await session.search_trains(booking)
         await session.select_train_and_class(booking)
         await session.fill_passengers(booking)

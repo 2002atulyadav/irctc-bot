@@ -4,8 +4,10 @@ Parse a free-form booking prompt into a structured BookingRequest using Claude.
 
 import json
 from datetime import date
+from dotenv import load_dotenv
 import anthropic
 
+load_dotenv()
 client = anthropic.Anthropic()
 
 SYSTEM = """
