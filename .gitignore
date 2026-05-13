@@ -1,0 +1,5 @@
+.env
+config_local.py
+__pycache__/
+*.pyc
+.playwright/
